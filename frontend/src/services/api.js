@@ -52,8 +52,36 @@ export async function detectNews(text) {
     type: statusToType(data.status),
     confidence: data.confidence ?? 0.5,
     reasoning: data.reasoning || 'No reasoning available.',
-    method: data.sources?.length ? 'Source Verification' : 'AI Classification',
-    keywords: [],                        // backend surfaces keywords inside reasoning text
+    method: data.sources?.length ? 'Source Verification' : 'AI Classification (Logistic Regression)',
+    keywords: [],
+    sources: (data.sources || []).map((s) => ({
+      name: s.source || s.title || 'Source',
+      url: s.url,
+      title: s.title,
+    })),
+  };
+}
+
+/**
+ * POST /predict-transformer
+ * Detect using the fine-tuned DistilBERT transformer model (Pro Search).
+ */
+export async function detectNewsTransformer(text) {
+  const res = await fetch(`${BASE_URL}/predict-transformer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+
+  const data = await handleResponse(res);
+
+  return {
+    verdict: data.status,
+    type: statusToType(data.status),
+    confidence: data.confidence ?? 0.5,
+    reasoning: data.reasoning || 'No reasoning available.',
+    method: data.sources?.length ? 'Source Verification' : 'AI Classification (Transformer)',
+    keywords: [],
     sources: (data.sources || []).map((s) => ({
       name: s.source || s.title || 'Source',
       url: s.url,

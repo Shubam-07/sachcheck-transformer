@@ -10,6 +10,11 @@ from pydantic import BaseModel
 from app.news_verifier import verify_news, get_top_news, search_news
 from app.credibility_checker import check_credibility as _check_credibility
 from app.model import predict as ml_predict, is_model_ready, train_model, load_model
+from app.transformer_model import (
+    predict_transformer,
+    is_transformer_ready,
+    load_transformer_model,
+)
 from app.reasoning import build_reasoning
 
 logging.basicConfig(level=logging.INFO)
@@ -19,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 _training_done = False          # set to True once model is in memory
 _training_in_progress = False   # guard against double-starting
+_transformer_ready = False       # set to True once transformer model is loaded
 
 
 def _init_model() -> None:
@@ -52,12 +58,29 @@ def _init_model() -> None:
         _training_in_progress = False
 
 
+def _init_transformer_model() -> None:
+    """
+    Initialize the transformer model in a background thread.
+    Uses pre-trained sentence-transformer (no training needed).
+    """
+    global _transformer_ready
+    try:
+        if is_transformer_ready():
+            logger.info("Loading sentence-transformer model...")
+            load_transformer_model()
+            logger.info("Transformer model loaded and ready.")
+        _transformer_ready = True
+    except Exception as exc:
+        logger.error("Transformer model initialisation failed: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Start ML init in a background thread; yield; shut down thread pool."""
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="ml-init")
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="ml-init")
     loop = asyncio.get_event_loop()
     loop.run_in_executor(executor, _init_model)
+    loop.run_in_executor(executor, _init_transformer_model)
     yield
     executor.shutdown(wait=False)
 
@@ -132,7 +155,7 @@ def predict(news: NewsInput):
     """
     result = verify_news(news.text)
 
-    if result.verified:
+    if result.verified and result.confidence > 0.88:
         sources = [
             SourceInfo(
                 title=m.title,
@@ -166,6 +189,55 @@ def predict(news: NewsInput):
 
     prediction = ml_predict(news.text)
     reasoning = build_reasoning(prediction.label, prediction.top_features)
+
+    return PredictionResponse(
+        status=prediction.label,
+        confidence=prediction.confidence,
+        reasoning=reasoning,
+    )
+
+
+@app.post("/predict-transformer", response_model=PredictionResponse)
+def predict_transformer_route(news: NewsInput):
+    """
+    Transformer-based fake news detection (Pro Search).
+
+    Uses fine-tuned DistilBERT model for contextual understanding.
+    This is the "Pro Search" option for comparing traditional vs.
+    transformer-based classification.
+    """
+    result = verify_news(news.text)
+
+    if result.verified and result.confidence > 0.88:
+        sources = [
+            SourceInfo(
+                title=m.title,
+                url=m.url,
+                source=m.source,
+                similarity=m.similarity,
+                image_url=m.image_url,
+            )
+            for m in result.matched_articles
+        ]
+        source_names = ", ".join(dict.fromkeys(m.source for m in result.matched_articles))
+        return PredictionResponse(
+            status="Real",
+            confidence=result.confidence,
+            sources=sources,
+            reasoning=f"Verified by trusted sources: {source_names}",
+        )
+
+    # Stage 2 — Transformer classification
+    if not _transformer_ready:
+        msg = "Transformer model is loading — please retry in a moment."
+        return PredictionResponse(
+            status="Uncertain",
+            confidence=0.5,
+            reasoning=msg,
+        )
+
+    prediction = predict_transformer(news.text)
+    reasoning = f"Transformer model analysis: {prediction.label} with {prediction.confidence:.1%} confidence"
 
     return PredictionResponse(
         status=prediction.label,

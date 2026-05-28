@@ -137,7 +137,7 @@ def _fetch_latest_news(query: str = "india", page_size: int = 20) -> list[dict]:
 
 # ── Semantic matching ───────────────────────────────────────────
 
-SIMILARITY_THRESHOLD = 0.7  # articles above this are considered a match
+SIMILARITY_THRESHOLD = 0.82  # articles above this are considered a match
 
 
 def _compute_similarities(

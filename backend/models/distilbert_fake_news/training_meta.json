@@ -1,0 +1,7 @@
+{
+  "max_length": 64,
+  "label2id": {
+    "FAKE": 0,
+    "REAL": 1
+  }
+}

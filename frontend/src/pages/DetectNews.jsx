@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import CONFIG from '../config/config';
 import { sleep, getMockResult } from '../utils/helpers';
-import { detectNews } from '../services/api';
+import { detectNews, detectNewsTransformer } from '../services/api';
 
 const SAMPLES = [
   'ISRO launches Chandrayaan-4 mission',
@@ -16,6 +16,7 @@ export default function DetectNews({ onToast }) {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [steps, setSteps] = useState([0, 0, 0]); // 0 = idle, 1 = active, 2 = done
+  const [useProSearch, setUseProSearch] = useState(false); // Toggle for Transformer model
   const resultRef = useRef(null);
 
   const charCount = input.length;
@@ -58,8 +59,14 @@ export default function DetectNews({ onToast }) {
         await sleep(2500);
         data = getMockResult(text);
       } else {
-        data = await detectNews(text);
+        // Use transformer model for Pro Search
+        data = useProSearch ? await detectNewsTransformer(text) : await detectNews(text);
       }
+
+      // Add model type to result
+      data.method = useProSearch
+        ? data.method.replace('Logistic Regression', 'Transformer (DistilBERT)')
+        : data.method;
 
       setResult(data);
     } catch (err) {
@@ -140,10 +147,38 @@ export default function DetectNews({ onToast }) {
                   <button className="btn btn-secondary" onClick={handleClear}>
                     <i className="fas fa-eraser"></i> Clear
                   </button>
-                  <button className="btn btn-primary" onClick={handleDetect} disabled={loading}>
-                    <i className="fas fa-search"></i> Analyze
+                  <button
+                    className={`btn ${useProSearch ? 'btn-pro' : 'btn-primary'}`}
+                    onClick={handleDetect}
+                    disabled={loading}
+                  >
+                    <i className={`fas ${useProSearch ? 'fa-brain' : 'fa-search'}`}></i>
+                    {useProSearch ? ' Pro Search' : ' Analyze'}
                   </button>
                 </div>
+              </div>
+              <div className="pro-toggle">
+                <label className="switch-label">
+                  <span className="switch-label-text">
+                    <i className="fas fa-bolt"></i> Pro Search (Transformer)
+                  </span>
+                  <label className="switch">
+                    <input
+                      type="checkbox"
+                      checked={useProSearch}
+                      onChange={(e) => {
+                        setUseProSearch(e.target.checked);
+                        setResult(null);
+                      }}
+                    />
+                    <span className="slider round"></span>
+                  </label>
+                </label>
+                <p className="pro-description">
+                  {useProSearch
+                    ? 'Using AI Transformer model for deeper contextual analysis'
+                    : 'Using traditional ML model for fast classification'}
+                </p>
               </div>
             </div>
 
